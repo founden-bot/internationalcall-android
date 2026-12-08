@@ -172,9 +172,6 @@ public class DiagnosticPaymentActivity extends Activity {
         }
         BillingFlowParams.Builder flowBuilder = BillingFlowParams.newBuilder()
                 .setProductDetailsParamsList(Collections.singletonList(itemBuilder.build()));
-        if (mMethodData.obfuscatedAccountId != null && !mMethodData.obfuscatedAccountId.isEmpty()) {
-            flowBuilder.setObfuscatedAccountId(mMethodData.obfuscatedAccountId);
-        }
         mLaunched = true;
         BillingResult result = mClient.launchBillingFlow(this, flowBuilder.build());
         if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
