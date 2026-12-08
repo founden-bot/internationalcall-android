@@ -1,19 +1,20 @@
 // InternationalCall.co: Google Play's payment activity for the app's Digital Goods purchases, with the reason it ended.
 //
-// WHY. android-browser-helper's own PaymentActivity (billing 1.2.0) answers every purchase that does not complete with
-// RESULT_CANCELED, and Chrome drops the reason it carries, so the page only ever sees "Payment app returned
-// RESULT_CANCELED". From 4 to 7 Dec 2026 six different people tapped a credit pack, two of them three and four times,
-// and none got through; Google Play has never created an order for the app. Whether they backed out, were declined,
-// or Google Play refused the item is in Play's own response code, which only this activity sees. So this copy runs the
-// same purchase as 1.2.0 (same checks, same Play Billing calls, the same success answer) and, when it does not end in a
-// purchase, answers RESULT_OK with details {"error", "stage", "responseCode", "debugMessage"} and no purchase token:
-// Chrome resolves the page's PaymentRequest with those details, the page completes it as "fail", records Google's
-// words (src/lib/play-billing-client.ts) and credits nothing, as before. A successful purchase is answered exactly as
-// the library does ("purchaseToken"), and the server still verifies every token with Google before crediting.
+// WHY. android-browser-helper's own PaymentActivity (billing 1.2.0) has two bugs on Play Billing Library 8.3.0:
+// (1) BillingClientImpl.queryProductDetailsAsync invokes onProductDetailsResponse on its background ExecutorService
+// thread (verified in billing-8.3.0 bytecode), yet PaymentActivity/BillingResultMerger called @UiThread
+// launchBillingFlow and setResult/finish off that background thread (with two unsynchronized INAPP+SUBS callbacks).
+// (2) PaymentActivity answers every non-purchase with RESULT_CANCELED, and Chrome drops the reason string, so the
+// page only ever saw "Payment app returned RESULT_CANCELED".
 //
-// It also refuses to run a purchase again when Android recreates the activity (android-browser-helper issue 625: the
-// library re-launches Play's sheet from the old intent on every recreation).
+// Version 1.0.3 (8 Dec 2026) fixes the threading, enables auto service reconnection, ignores service disconnects
+// once Google Play's sheet has been launched, explicitly attaches the one-time offer token when present, reports
+// unfetched product status codes, and answers non-purchases with RESULT_OK + {error, stage, responseCode,
+// debugMessage} (no purchaseToken) so Chrome passes Google's exact reason to src/lib/play-billing-client.ts.
+// A successful purchase is answered identically to android-browser-helper ("purchaseToken"), and the server still
+// verifies every token with Google before crediting.
 //
+// It also refuses to run a purchase again when Android recreates the activity (android-browser-helper issue 625).
 // It sits in the library's package because PaymentVerifier.shouldAllowPayments is package-private.
 package com.google.androidbrowserhelper.playbilling.provider;
 
@@ -35,6 +36,7 @@ import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.PurchasesUpdatedListener;
 import com.android.billingclient.api.QueryProductDetailsParams;
 import com.android.billingclient.api.QueryProductDetailsResult;
+import com.android.billingclient.api.UnfetchedProduct;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -49,17 +51,20 @@ public class DiagnosticPaymentActivity extends Activity {
 
     private BillingClient mClient;
     private MethodData mMethodData;
+    private volatile boolean mLaunched;
     private boolean mFinished;
 
     private final PurchasesUpdatedListener mPurchasesUpdated = new PurchasesUpdatedListener() {
         @Override
         public void onPurchasesUpdated(BillingResult result, @Nullable List<Purchase> purchases) {
-            if (result.getResponseCode() == BillingClient.BillingResponseCode.OK
-                    && purchases != null && !purchases.isEmpty()) {
-                succeed(purchases.get(0).getPurchaseToken());
-            } else {
-                failWith("purchase", result, null);
-            }
+            runOnUiThread(() -> {
+                if (result.getResponseCode() == BillingClient.BillingResponseCode.OK
+                        && purchases != null && !purchases.isEmpty()) {
+                    succeed(purchases.get(0).getPurchaseToken());
+                } else {
+                    failWith("purchase", result, null);
+                }
+            });
         }
     };
 
@@ -96,20 +101,30 @@ public class DiagnosticPaymentActivity extends Activity {
         mClient = BillingClient.newBuilder(this)
                 .setListener(mPurchasesUpdated)
                 .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+                .enableAutoServiceReconnection()
                 .build();
         mClient.startConnection(new BillingClientStateListener() {
             @Override
             public void onBillingSetupFinished(BillingResult result) {
-                if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
-                    failWith("connect", result, null);
-                    return;
-                }
-                queryProduct();
+                runOnUiThread(() -> {
+                    if (mFinished || mLaunched) return;
+                    if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+                        failWith("connect", result, null);
+                        return;
+                    }
+                    queryProduct();
+                });
             }
 
             @Override
             public void onBillingServiceDisconnected() {
-                failWith("connect", null, "BillingClient disconnected.");
+                // Once Play's sheet has been launched, ProxyBillingActivity owns the flow and onPurchasesUpdated
+                // delivers the answer; a background service disconnect must never kill the active purchase.
+                runOnUiThread(() -> {
+                    if (!mLaunched && !mFinished) {
+                        failWith("connect", null, "BillingClient disconnected before launch.");
+                    }
+                });
             }
         });
     }
@@ -121,29 +136,49 @@ public class DiagnosticPaymentActivity extends Activity {
                 .setProductType(BillingClient.ProductType.INAPP)
                 .build());
         QueryProductDetailsParams params = QueryProductDetailsParams.newBuilder().setProductList(products).build();
-        mClient.queryProductDetailsAsync(params, new com.android.billingclient.api.ProductDetailsResponseListener() {
-            @Override
-            public void onProductDetailsResponse(BillingResult result, QueryProductDetailsResult details) {
+        mClient.queryProductDetailsAsync(params, (result, details) -> {
+            // Play Billing Library 8.3.0 invokes this listener on its background ExecutorService thread.
+            // Switch to the main thread before calling @UiThread launchBillingFlow() or Activity.finish().
+            runOnUiThread(() -> {
+                if (mFinished || mLaunched) return;
                 List<ProductDetails> list = details != null ? details.getProductDetailsList() : null;
                 if (result.getResponseCode() != BillingClient.BillingResponseCode.OK || list == null || list.isEmpty()) {
-                    failWith("query", result, "Play Billing did not find product " + mMethodData.sku + ".");
+                    String extra = "";
+                    List<UnfetchedProduct> unfetched = details != null ? details.getUnfetchedProductList() : null;
+                    if (unfetched != null && !unfetched.isEmpty()) {
+                        UnfetchedProduct u = unfetched.get(0);
+                        extra = " (unfetched status " + u.getStatusCode() + ")";
+                    }
+                    failWith("query", result, "Play Billing did not find product " + mMethodData.sku + extra + ".");
                     return;
                 }
-                // Play Billing calls back on the main thread; launch from there.
                 launch(list.get(0));
-            }
+            });
         });
     }
 
     private void launch(ProductDetails productDetails) {
-        BillingFlowParams.ProductDetailsParams item = BillingFlowParams.ProductDetailsParams.newBuilder()
-                .setProductDetails(productDetails)
-                .build();
-        BillingFlowParams flow = BillingFlowParams.newBuilder()
-                .setProductDetailsParamsList(Collections.singletonList(item))
-                .build();
-        BillingResult result = mClient.launchBillingFlow(this, flow);
+        if (mFinished || mLaunched || isFinishing() || isDestroyed()) return;
+        BillingFlowParams.ProductDetailsParams.Builder itemBuilder =
+                BillingFlowParams.ProductDetailsParams.newBuilder()
+                        .setProductDetails(productDetails);
+        // Explicitly attach the one-time purchase offer token when Play returns one (PBL 8.x oneTimeProducts).
+        List<ProductDetails.OneTimePurchaseOfferDetails> offers = productDetails.getOneTimePurchaseOfferDetailsList();
+        if (offers != null && !offers.isEmpty()) {
+            String offerToken = offers.get(0).getOfferToken();
+            if (offerToken != null && !offerToken.isEmpty()) {
+                itemBuilder.setOfferToken(offerToken);
+            }
+        }
+        BillingFlowParams.Builder flowBuilder = BillingFlowParams.newBuilder()
+                .setProductDetailsParamsList(Collections.singletonList(itemBuilder.build()));
+        if (mMethodData.obfuscatedAccountId != null && !mMethodData.obfuscatedAccountId.isEmpty()) {
+            flowBuilder.setObfuscatedAccountId(mMethodData.obfuscatedAccountId);
+        }
+        mLaunched = true;
+        BillingResult result = mClient.launchBillingFlow(this, flowBuilder.build());
         if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+            mLaunched = false;
             failWith("launch", result, null);
         }
         // Otherwise Play's sheet is open; mPurchasesUpdated answers when it ends.
@@ -186,5 +221,13 @@ public class DiagnosticPaymentActivity extends Activity {
         setResult(Activity.RESULT_OK, intent);
         if (mClient != null) mClient.endConnection();
         finish();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mClient != null && mClient.isReady()) {
+            mClient.endConnection();
+        }
+        super.onDestroy();
     }
 }
