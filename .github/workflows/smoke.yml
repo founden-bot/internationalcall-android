@@ -53,5 +53,5 @@ jobs:
       - name: Publish
         if: always()
         run: |
-          mkdir -p t/out; touch t/out/result.txt
+          mkdir -p t/out; touch t/out/result.txt; find t/out -size 0 -name "*-*.txt" -delete
           gh release create "smoke-${{ github.run_number }}" t/out/* --title "Smoke ${{ github.run_number }}" --notes "$(cat t/out/result.txt)" --prerelease

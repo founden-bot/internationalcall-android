@@ -5,7 +5,7 @@
 # crashes or opens in the wrong browser.
 PKG=co.internationalcall.app
 CHROME=com.android.chrome
-BRAVE=com.brave.browser
+BRAVE=com.brave.browser_nightly  # the package name of the APKs Brave publishes on GitHub
 mkdir -p out
 FAILED=0
 top() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | grep -oE "[a-z0-9_.]+/[A-Za-z0-9_.]+" | head -1; }
