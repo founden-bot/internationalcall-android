@@ -1,0 +1,57 @@
+# Opens the built app on an emulator and checks which browser runs it (smoke/smoke.sh). Started by hand before a
+# release, or by a push that changes smoke/.
+name: smoke
+on:
+  push:
+    branches: [main]
+    paths: ['smoke/**', '.github/workflows/smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BEFORE: 583b02f19314eca4f996e68ab8c5605be20322f0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BEFORE }}
+          path: before
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build both versions, signed with a throwaway key
+        run: |
+          mkdir -p t
+          keytool -genkeypair -keystore t/k.jks -storepass throwaway -alias k -keyalg RSA -validity 30 -dname CN=smoke
+          SIGN=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner
+          for d in . before; do (cd $d && chmod +x gradlew && ./gradlew assembleRelease --no-daemon -q); done
+          $SIGN sign --ks t/k.jks --ks-pass pass:throwaway --out t/new.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          $SIGN sign --ks t/k.jks --ks-pass pass:throwaway --out t/before.apk before/app/build/outputs/apk/release/app-release-unsigned.apk
+          gh release download v1.104.11 -R brave/brave-browser -p BraveMonox64.apk -O t/brave.apk
+          cp smoke/smoke.sh t/ && chmod +x t/smoke.sh
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Open the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: true
+          working-directory: t
+          script: ./smoke.sh
+      - name: Publish
+        if: always()
+        run: |
+          mkdir -p t/out; touch t/out/result.txt
+          gh release create "smoke-${{ github.run_number }}" t/out/* --title "Smoke ${{ github.run_number }}" --notes "$(cat t/out/result.txt)" --prerelease
