@@ -69,28 +69,7 @@ try {
   say(true, "the app's door", door);
   shot("1-dialer");
 
-  // 2. Prices, and Call opens the payment with the card form.
-  await js("location.href='https://internationalcall.co/?app=phone&n=18007721213&d=5'");
-  await wait(6000); await attach();
-  await until("document.readyState==='complete' && [...document.querySelectorAll('button')].some(b=>/^\\s*Call\\s*$/.test(b.innerText)&&!b.disabled)");
-  await wait(3000);
-  await js("const b=[...document.querySelectorAll('button')].filter(b=>/^\\s*Call\\s*$/.test(b.innerText)&&b.offsetParent&&!b.disabled)[0]; b.scrollIntoView({block:'center'}); b.click(); return 1");
-  const pay = await until("[...document.querySelectorAll('[role=dialog]')].map(d=>d.innerText).join(' ').replace(/\\s+/g,' ')", 25);
-  say(/Pay \$5/.test(String(pay)), "Call opens the payment", String(pay).slice(0, 160));
-  await wait(5000);
-  shot("2-pay");
-  say((await js("return document.documentElement.scrollWidth - innerWidth")) <= 0, "the page fits the screen");
-  // The card form itself, with an address that pays nothing: opening it is as far as this goes.
-  await js("const i=document.querySelector('[role=dialog] input[type=email]'); if(!i) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'app-check@internationalcall.co'); i.dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('[role=dialog] button')].find(b=>/^Pay \\$5/.test(b.innerText.trim())).click(); return 1");
-  const frames = await until("[...document.querySelectorAll('[role=dialog] iframe')].filter(f=>/stripe/.test(f.src)&&f.getBoundingClientRect().height>200).length", 30);
-  await wait(12000);
-  shot("3-card-form");
-  say(!!frames, "Stripe's card form opens in the app", await js("return [...document.querySelectorAll('[role=dialog] iframe')].map(f=>f.src.slice(0,60)+' '+Math.round(f.getBoundingClientRect().width)+'x'+Math.round(f.getBoundingClientRect().height)).join(' | ')"));
-  await js("document.querySelector('[role=dialog] .overflow-y-auto, [role=dialog]').scrollBy(0, 160); return 1");
-  await wait(3000);
-  shot("3-card-form-scrolled");
-
-  // 3. The microphone, and a connection like a call's: it must go on out of sight and with the screen off.
+  // 2. The microphone, and a connection like a call's: it must go on out of sight and with the screen off.
   await js("location.href='https://internationalcall.co/pricing?app=phone'");
   await wait(8000); await attach();
   say(true, "before the call", await js("window.__step='start'; return location.pathname + ' ' + document.readyState + ' ' + document.visibilityState"));
@@ -133,6 +112,32 @@ try {
   await js("window.__t.s.getTracks().forEach(t=>t.stop()); window.__t.a.close(); window.__t.b.close(); return 1");
   await wait(4000);
   say(!service(), "the notice goes when the call ends");
+
+  // 3. Prices, and Call opens the payment with the card form.
+  await js("location.href='https://internationalcall.co/?app=phone&n=18007721213&d=5'");
+  await wait(6000); await attach();
+  await until("document.readyState==='complete' && [...document.querySelectorAll('button')].some(b=>/^\\s*Call\\s*$/.test(b.innerText)&&!b.disabled)");
+  await wait(3000);
+  await js("const b=[...document.querySelectorAll('button')].filter(b=>/^\\s*Call\\s*$/.test(b.innerText)&&b.offsetParent&&!b.disabled)[0]; b.scrollIntoView({block:'center'}); b.click(); return 1");
+  const pay = await until("[...document.querySelectorAll('[role=dialog]')].map(d=>d.innerText).join(' ').replace(/\\s+/g,' ')", 25);
+  say(/Pay \$5/.test(String(pay)), "Call opens the payment", String(pay).slice(0, 160));
+  await wait(5000);
+  shot("2-pay");
+  say((await js("return document.documentElement.scrollWidth - innerWidth")) <= 0, "the page fits the screen");
+  // The card form itself, with an address that pays nothing: opening it is as far as this goes. It opens a checkout on
+  // the live site, which counts there, so only the phone told to (CARD=1) does it.
+  if (process.env.CARD) {
+  await js(`const i=document.querySelector('[role=dialog] input[type=email]'); if(!i) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'app-check+${Date.now()}@internationalcall.co'); i.dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('[role=dialog] button')].find(b=>/^Pay \\$5/.test(b.innerText.trim())).click(); return 1`);
+  const frames = await until("[...document.querySelectorAll('[role=dialog] iframe')].filter(f=>/stripe/.test(f.src)&&f.getBoundingClientRect().height>200).length", 30);
+  await wait(12000);
+  shot("3-card-form");
+  say(!!frames, "Stripe's card form opens in the app", await js("return [...document.querySelectorAll('[role=dialog] iframe')].map(f=>f.src.slice(0,60)+' '+Math.round(f.getBoundingClientRect().width)+'x'+Math.round(f.getBoundingClientRect().height)).join(' | ')"));
+  await js("document.querySelector('[role=dialog] .overflow-y-auto, [role=dialog]').scrollBy(0, 160); return 1");
+  await wait(3000);
+  shot("3-card-form-scrolled");
+  await wait(15000);
+  shot("3-card-form-later");
+  }
 
   // 4. A phone number from another app lands in the dialer.
   adb(`shell am start -a android.intent.action.VIEW -d tel:+442071234567 -n ${PKG}/.MainActivity`);

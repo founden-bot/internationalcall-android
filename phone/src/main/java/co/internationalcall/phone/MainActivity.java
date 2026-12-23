@@ -217,6 +217,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
                 return;
             }
             String[] missing = missingForACall();
+            Log.i(TAG, "microphone asked, still to allow: " + missing.length);
             if (missing.length == 0) {
                 giveMicrophone(request);
                 return;

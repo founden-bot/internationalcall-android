@@ -12,4 +12,5 @@ sleep 12
 node check.mjs 2>&1 | tee out/log.txt
 CODE=${PIPESTATUS[0]}
 adb logcat -d | grep -E "InternationalCall|FATAL|AndroidRuntime: .*co.internationalcall|chromium.*(ERROR|Uncaught)|AudioFlinger|AudioRecord|cr_" | tail -120 > out/logcat.txt
+adb logcat -d -v time | grep -vE "chatty|WifiService|GnssLocation|netd|zygote" | tail -6000 | gzip > out/full-logcat.txt.gz
 exit $CODE

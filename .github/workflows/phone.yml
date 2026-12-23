@@ -45,10 +45,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 29, target: default }
-          - { api: 31, target: default }
-          - { api: 33, target: default }
-          - { api: 34, target: default }
+          - { api: 29, target: default, name: 29 }
+          - { api: 31, target: default, name: 31 }
+          - { api: 33, target: google_apis, name: 33 }
+          - { api: 34, target: google_apis, name: 34, card: 1 }
+          - { api: 34, target: default, name: 34-sound, sound: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,12 +73,13 @@ jobs:
           disk-size: 6G
           profile: pixel_4
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none ${{ matrix.sound && ' ' || '-noaudio' }}
           working-directory: phone/test
-          script: bash check.sh
+          script: CARD=${{ matrix.card }} bash check.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: seen-${{ matrix.api }}
+          name: seen-${{ matrix.name }}
           path: phone/test/out
   publish:
     needs: [build, check]
