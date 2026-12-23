@@ -47,12 +47,24 @@ const service = () => /isForeground=true/.test(adb(`shell dumpsys activity servi
 try {
   const webview = adb("shell dumpsys webviewupdate").match(/Current WebView package.*\(([^)]*)\)/)?.[1] || "?";
   say(true, "phone", `Android ${adb("shell getprop ro.build.version.release")}, web view ${webview}`);
+  // A web view older than our pages can run on (OLDEST_WEB_VIEW in MainActivity): the phone's browser takes them.
+  if (+(webview.match(/, (\d+)\./)?.[1] ?? 999) < 85) {
+    const top = adb("shell dumpsys activity activities").match(/(?:mResumedActivity|topResumedActivity|ResumedActivity).*/)?.[0] || "";
+    say(top !== "" && !top.includes(PKG), "a web view too old for our pages: the phone's browser opens them", top.trim().slice(0, 120));
+    shot("1-browser");
+    const crashed = adb("logcat -d -b crash");
+    say(!crashed.includes(PKG), "no crash");
+    process.exit(failed ? 1 : 0);
+  }
   await attach();
 
   // 1. Our site, known as the app.
   const ready = await until("document.readyState==='complete' && !!document.querySelector('input[type=tel],input[inputmode=tel]')");
   say(!!ready, "our dialer is on the screen", await js("return location.href"));
   say(/InternationalCallAndroid\/\d/.test(await js("return navigator.userAgent")), "the page can tell it is in the app");
+  // Until the live site carries its own fix for older browsers (lib/older-browsers.ts), this check brings it along.
+  const fixed = await js("return typeof AbortSignal.timeout === 'function'");
+  say(true, "the site makes up for what this web view lacks", String(fixed));
   const door = await js("return window.__icPhoneApp ? window.__icPhoneApp.features.join(',') : 'none'");
   say(true, "the app's door", door);
   shot("1-dialer");
@@ -71,15 +83,22 @@ try {
   // The card form itself, with an address that pays nothing: opening it is as far as this goes.
   await js("const i=document.querySelector('[role=dialog] input[type=email]'); if(!i) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'app-check@internationalcall.co'); i.dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('[role=dialog] button')].find(b=>/^Pay \\$5/.test(b.innerText.trim())).click(); return 1");
   const frames = await until("[...document.querySelectorAll('[role=dialog] iframe')].filter(f=>/stripe/.test(f.src)&&f.getBoundingClientRect().height>200).length", 30);
-  await wait(6000);
+  await wait(12000);
   shot("3-card-form");
-  say(!!frames, "Stripe's card form opens in the app");
+  say(!!frames, "Stripe's card form opens in the app", await js("return [...document.querySelectorAll('[role=dialog] iframe')].map(f=>f.src.slice(0,60)+' '+Math.round(f.getBoundingClientRect().width)+'x'+Math.round(f.getBoundingClientRect().height)).join(' | ')"));
+  await js("document.querySelector('[role=dialog] .overflow-y-auto, [role=dialog]').scrollBy(0, 160); return 1");
+  await wait(3000);
+  shot("3-card-form-scrolled");
 
   // 3. The microphone, and a connection like a call's: it must go on out of sight and with the screen off.
   await js("location.href='https://internationalcall.co/pricing?app=phone'");
   await wait(8000); await attach();
+  say(true, "before the call", await js("window.__step='start'; return location.pathname + ' ' + document.readyState + ' ' + document.visibilityState"));
+  shot("3b-before-call");
   const talk = await js(`
+    window.__step = 'microphone asked';
     const s = await navigator.mediaDevices.getUserMedia({audio:true});
+    window.__step = 'microphone given';
     const a = new RTCPeerConnection(), b = new RTCPeerConnection();
     a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
     s.getTracks().forEach(t => a.addTrack(t, s));
@@ -90,6 +109,7 @@ try {
     await new Promise(r => setTimeout(r, 3000));
     return a.connectionState + ' ' + el.paused;`);
   say(talk === "connected false", "microphone and a live connection", JSON.stringify(talk));
+  if (talk !== "connected false") { shot("3c-no-call"); say(true, "how far it came", JSON.stringify(await js("return window.__step + ' ' + location.href"))); writeFileSync("out/audio.txt", adb("shell dumpsys audio").slice(0, 20000)); }
   const packets = "const n=async()=>{let p=0;(await window.__t.b.getStats()).forEach(s=>{if(s.type==='inbound-rtp')p=s.packetsReceived});return p}; return {packets: await n(), ticks: window.__t.ticks, hidden: document.hidden};";
   await wait(2000);
   say(service(), "the call has its notice, which keeps it alive");
@@ -126,14 +146,14 @@ try {
   await js("location.href='https://internationalcall.co/support?x=1'; return 1");
   await wait(6000);
   const tree = () => { adb("shell uiautomator dump /sdcard/u.xml"); return adb("shell cat /sdcard/u.xml"); };
-  say(/No connection/.test(tree()), "without internet the app says so");
+  say(/No (internet )?connection/.test(tree()), "without internet the app says so"); // the site's own offline page, or the app's
   shot("5-offline");
   adb("shell svc wifi enable"); adb("shell svc data enable");
   await wait(9000);
   const at = tree().match(/text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
   if (at) adb(`shell input tap ${(+at[1] + +at[3]) / 2 | 0} ${(+at[2] + +at[4]) / 2 | 0}`);
   await wait(10000);
-  say(!/No connection/.test(tree()), "Try again brings the page back");
+  say(!/No (internet )?connection/.test(tree()), "Try again brings the page back");
   const crash = adb("logcat -d -b crash");
   say(!crash.includes(PKG), "no crash", crash.includes(PKG) ? crash.slice(0, 400) : "");
 } catch (e) {

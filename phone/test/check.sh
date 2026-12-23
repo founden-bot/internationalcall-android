@@ -11,5 +11,5 @@ adb shell am start -W -n $PKG/.MainActivity > out/start.txt
 sleep 12
 node check.mjs 2>&1 | tee out/log.txt
 CODE=${PIPESTATUS[0]}
-adb logcat -d | grep -E "InternationalCall|AndroidRuntime|chromium.*(ERROR|Uncaught)" | tail -120 > out/logcat.txt
+adb logcat -d | grep -E "InternationalCall|FATAL|AndroidRuntime: .*co.internationalcall|chromium.*(ERROR|Uncaught)|AudioFlinger|AudioRecord|cr_" | tail -120 > out/logcat.txt
 exit $CODE

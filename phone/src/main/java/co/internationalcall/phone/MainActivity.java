@@ -43,6 +43,8 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * InternationalCall.co for Android phones without Google (phone/README.md). The calling, the prices and the account are
@@ -56,6 +58,8 @@ public final class MainActivity extends Activity implements Bridge.Host {
     private static final int ASK_MICROPHONE = 1;
     private static final int PICK_CONTACT = 2;
     private static final int PICK_FILE = 3;
+    /** The first Chromium whose web view reads our pages' scripts (String.replaceAll; 74 does not get past the first). */
+    private static final int OLDEST_WEB_VIEW = 85;
 
     private FrameLayout root;
     private PageView web;
@@ -78,11 +82,13 @@ public final class MainActivity extends Activity implements Bridge.Host {
         setContentView(root);
         call = new LiveCall(this, live -> web.setInCall(live));
         try {
+            if (webViewVersion() < OLDEST_WEB_VIEW) throw new IllegalStateException("web view " + webViewVersion());
             openWebView();
         } catch (RuntimeException noWebView) {
-            // The phone's web view is missing or being updated: the same page in its browser.
-            Log.w(TAG, "no web view", noWebView);
-            openOutside(Uri.parse(getString(R.string.start_url)));
+            // The phone's web view is missing, being updated, or too old to run our pages: the same page in its
+            // browser, which phones keep up to date on its own.
+            Log.w(TAG, "in the browser instead", noWebView);
+            openOutside(Uri.parse(addressOf(getIntent())));
             finish();
             return;
         }
@@ -105,6 +111,12 @@ public final class MainActivity extends Activity implements Bridge.Host {
     }
 
     // ---- the page
+
+    /** The Chromium version of the phone's web view, or a high number when it does not say. */
+    private int webViewVersion() {
+        Matcher named = Pattern.compile("Chrome/(\\d+)").matcher(WebSettings.getDefaultUserAgent(this));
+        return named.find() ? Integer.parseInt(named.group(1)) : Integer.MAX_VALUE;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private void openWebView() {
