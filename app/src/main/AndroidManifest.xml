@@ -152,6 +152,16 @@
                 />
             </intent-filter>
 
+            <!-- A phone number tapped in another app (a bank's page in the browser, an email, a contact): this app is one
+                 of the choices to call it with, and opens with the number in its dialer (LauncherActivity). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tel" />
+            </intent-filter>
+
             
 
             

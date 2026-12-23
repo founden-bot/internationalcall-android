@@ -68,13 +68,21 @@ public class LauncherActivity
         }
     }
 
+    /**
+     * The address the app opens on. A phone number tapped in another app arrives as a tel: link: it opens our dialer with
+     * the number as it was written there (the site's /?tel=, lib/calling/dial-start.ts), where the caller sees its
+     * country and price and presses Call. Everything else is one of our own links, or the app's start page.
+     */
     @Override
     protected Uri getLaunchingUrl() {
-        // Get the original launch Url.
-        Uri uri = super.getLaunchingUrl();
-
-        
-
-        return uri;
+        Uri asked = getIntent().getData();
+        if (asked != null && "tel".equalsIgnoreCase(asked.getScheme())) {
+            Uri.Builder dialer = Uri.parse(getString(R.string.launchUrl)).buildUpon()
+                    .appendQueryParameter("utm_source", "android-app");
+            String number = asked.getSchemeSpecificPart();
+            if (number != null && !number.trim().isEmpty()) dialer.appendQueryParameter("tel", number);
+            return dialer.build();
+        }
+        return super.getLaunchingUrl();
     }
 }

@@ -33,6 +33,29 @@ adb install -r new.apk
 default_browser $CHROME
 open_app new-chrome-default $CHROME
 
+# A phone number tapped in another app: this app is one of the choices, and it opens with the number in its dialer.
+# <name> <tel: link>: what is on top, and a picture of the dialer to read the number from.
+open_number() {
+  adb shell am force-stop $PKG; adb shell am force-stop $CHROME; adb logcat -b crash -c
+  adb shell "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '$2' $PKG" >/dev/null 2>&1
+  local got="" i
+  for i in $(seq 1 15); do sleep 2; got=$(top); case "$got" in $CHROME/*) break;; esac; done
+  sleep 12; got=$(top)
+  adb exec-out screencap -p > "out/$1.png"
+  local crash=no verdict=PASS; adb logcat -d -b crash | grep -q "Process: $PKG" && crash=yes
+  if [ "${got%%/*}" != "$CHROME" ] || [ $crash = yes ]; then verdict=FAIL; FAILED=1; fi
+  echo "$verdict $1: $2 -> on top ${got:-nothing}, app crashed: $crash" | tee -a out/result.txt
+}
+for A in VIEW DIAL; do
+  adb shell "cmd package query-activities --brief -a android.intent.action.$A -d tel:+442079460000" | grep / | sed "s/^ */$A tel: can go to /" | tee -a out/result.txt
+done
+grep -q "VIEW tel: can go to $PKG" out/result.txt || { echo "FAIL not a choice for a tapped number" | tee -a out/result.txt; FAILED=1; }
+open_number number-international "tel:+44-20-7946-0000"
+open_number number-national "tel:800-829-1040"
+adb shell am start -a android.intent.action.VIEW -d tel:+442079460000 >/dev/null 2>&1; sleep 4
+echo "a number tapped, no app chosen yet: $(top)" | tee -a out/result.txt; adb exec-out screencap -p > out/number-choice.png
+adb shell input keyevent HOME
+
 adb install -r brave.apk
 default_browser $BRAVE
 open_app new-other-browser-default $CHROME
