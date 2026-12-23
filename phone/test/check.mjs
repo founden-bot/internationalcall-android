@@ -50,7 +50,8 @@ try {
   // A web view older than our pages can run on (OLDEST_WEB_VIEW in MainActivity): the phone's browser takes them.
   if (+(webview.match(/, (\d+)\./)?.[1] ?? 999) < 85) {
     const top = adb("shell dumpsys activity activities").match(/(?:mResumedActivity|topResumedActivity|ResumedActivity).*/)?.[0] || "";
-    say(top !== "" && !top.includes(PKG), "a web view too old for our pages: the phone's browser opens them", top.trim().slice(0, 120));
+    // A question which app to use would offer this app again, and going round in circles is what it would do.
+    say(top !== "" && !top.includes(PKG) && !/Resolver|Chooser/.test(top), "a web view too old for our pages: the phone's browser opens them", top.trim().slice(0, 120));
     shot("1-browser");
     const crashed = adb("logcat -d -b crash");
     say(!crashed.includes(PKG), "no crash");

@@ -88,7 +88,7 @@ public final class MainActivity extends Activity implements Bridge.Host {
             // The phone's web view is missing, being updated, or too old to run our pages: the same page in its
             // browser, which phones keep up to date on its own.
             Log.w(TAG, "in the browser instead", noWebView);
-            openOutside(Uri.parse(addressOf(getIntent())));
+            openInBrowser(Uri.parse(addressOf(getIntent())));
             finish();
             return;
         }
@@ -315,8 +315,22 @@ public final class MainActivity extends Activity implements Bridge.Host {
     }
 
     private void openOutside(Uri uri) {
+        start(uri, null);
+    }
+
+    /**
+     * One of our own pages in the phone's browser. This app opens our links itself, so asked for plainly it would be
+     * offered here again: the selector asks for what opens any address at all, which is a browser.
+     */
+    private void openInBrowser(Uri uri) {
+        start(uri, new Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null)).addCategory(Intent.CATEGORY_BROWSABLE));
+    }
+
+    private void start(Uri uri, Intent selector) {
+        Intent view = new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        view.setSelector(selector);
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(view);
         } catch (ActivityNotFoundException | SecurityException none) {
             Log.w(TAG, "nothing opens " + uri.getScheme(), none);
         }
