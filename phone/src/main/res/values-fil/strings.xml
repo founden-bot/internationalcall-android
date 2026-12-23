@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Walang koneksyon</string>
+    <string name="offline_body">Kailangan ng internet ang tawag. Tingnan ang Wi-Fi o mobile data at subukan ulit.</string>
+    <string name="offline_retry">Subukan ulit</string>
+    <string name="call_live">May kasalukuyang tawag</string>
+    <string name="call_live_back">I-tap para bumalik</string>
+</resources>

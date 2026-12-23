@@ -1,0 +1,142 @@
+// Drives the app on the emulator through its web view's debugging door (Chrome DevTools protocol) and says PASS or FAIL
+// for what an app store's reviewer and a caller would meet. Node 22, no dependencies. Run by check.sh.
+import { execSync } from "node:child_process";
+import { writeFileSync, appendFileSync } from "node:fs";
+
+const PKG = "co.internationalcall.phone";
+const sh = (c) => { try { return execSync(c, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }).trim(); } catch (e) { return String(e.stdout || "") + String(e.stderr || ""); } };
+const adb = (c) => sh(`adb ${c}`);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0;
+writeFileSync("out/result.txt", "");
+function say(ok, what, seen = "") {
+  if (!ok) failed++;
+  const line = `${ok ? "PASS" : "FAIL"} ${what}${seen !== "" ? `: ${seen}` : ""}`;
+  console.log(line);
+  appendFileSync("out/result.txt", line + "\n");
+}
+const shot = (name) => sh(`adb exec-out screencap -p > out/${name}.png`);
+
+let ws = null, next = 0;
+const waiting = new Map();
+async function attach() {
+  if (ws) try { ws.close(); } catch {}
+  const pid = adb(`shell pidof ${PKG}`).split(/\s+/)[0];
+  adb("forward --remove-all");
+  adb(`forward tcp:9222 localabstract:webview_devtools_remote_${pid}`);
+  let page = null;
+  for (let i = 0; i < 20 && !page; i++) {
+    try { page = (await (await fetch("http://127.0.0.1:9222/json")).json()).find((t) => t.type === "page" && !t.url.startsWith("about:")); } catch {}
+    if (!page) await wait(1000);
+  }
+  if (!page) throw new Error("no page to attach to");
+  ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); const w = waiting.get(d.id); if (w) { waiting.delete(d.id); w(d); } };
+}
+const send = (method, params = {}) => new Promise((r) => { const id = ++next; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (waiting.delete(id)) r({ error: { message: "no answer in 40 s" } }); }, 40000); });
+async function js(code) {
+  const d = await send("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true, userGesture: true });
+  if (d.error) return { error: d.error.message };
+  if (d.result.exceptionDetails) return { error: d.result.exceptionDetails.exception?.description?.slice(0, 200) || "threw" };
+  return d.result.result.value;
+}
+const until = async (code, s = 40) => { for (let i = 0; i < s; i++) { const v = await js(`return (${code})`); if (v && !v.error) return v; await wait(1000); } return null; };
+const service = () => /isForeground=true/.test(adb(`shell dumpsys activity services ${PKG}/.LiveCallService`));
+
+try {
+  const webview = adb("shell dumpsys webviewupdate").match(/Current WebView package.*\(([^)]*)\)/)?.[1] || "?";
+  say(true, "phone", `Android ${adb("shell getprop ro.build.version.release")}, web view ${webview}`);
+  await attach();
+
+  // 1. Our site, known as the app.
+  const ready = await until("document.readyState==='complete' && !!document.querySelector('input[type=tel],input[inputmode=tel]')");
+  say(!!ready, "our dialer is on the screen", await js("return location.href"));
+  say(/InternationalCallAndroid\/\d/.test(await js("return navigator.userAgent")), "the page can tell it is in the app");
+  const door = await js("return window.__icPhoneApp ? window.__icPhoneApp.features.join(',') : 'none'");
+  say(true, "the app's door", door);
+  shot("1-dialer");
+
+  // 2. Prices, and Call opens the payment with the card form.
+  await js("location.href='https://internationalcall.co/?app=phone&n=18007721213&d=5'");
+  await wait(6000); await attach();
+  await until("document.readyState==='complete' && [...document.querySelectorAll('button')].some(b=>/^\\s*Call\\s*$/.test(b.innerText)&&!b.disabled)");
+  await wait(3000);
+  await js("const b=[...document.querySelectorAll('button')].filter(b=>/^\\s*Call\\s*$/.test(b.innerText)&&b.offsetParent&&!b.disabled)[0]; b.scrollIntoView({block:'center'}); b.click(); return 1");
+  const pay = await until("[...document.querySelectorAll('[role=dialog]')].map(d=>d.innerText).join(' ').replace(/\\s+/g,' ')", 25);
+  say(/Pay \$5/.test(String(pay)), "Call opens the payment", String(pay).slice(0, 160));
+  await wait(5000);
+  shot("2-pay");
+  say((await js("return document.documentElement.scrollWidth - innerWidth")) <= 0, "the page fits the screen");
+  // The card form itself, with an address that pays nothing: opening it is as far as this goes.
+  await js("const i=document.querySelector('[role=dialog] input[type=email]'); if(!i) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'app-check@internationalcall.co'); i.dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('[role=dialog] button')].find(b=>/^Pay \\$5/.test(b.innerText.trim())).click(); return 1");
+  const frames = await until("[...document.querySelectorAll('[role=dialog] iframe')].filter(f=>/stripe/.test(f.src)&&f.getBoundingClientRect().height>200).length", 30);
+  await wait(6000);
+  shot("3-card-form");
+  say(!!frames, "Stripe's card form opens in the app");
+
+  // 3. The microphone, and a connection like a call's: it must go on out of sight and with the screen off.
+  await js("location.href='https://internationalcall.co/pricing?app=phone'");
+  await wait(8000); await attach();
+  const talk = await js(`
+    const s = await navigator.mediaDevices.getUserMedia({audio:true});
+    const a = new RTCPeerConnection(), b = new RTCPeerConnection();
+    a.onicecandidate = e => e.candidate && b.addIceCandidate(e.candidate); b.onicecandidate = e => e.candidate && a.addIceCandidate(e.candidate);
+    s.getTracks().forEach(t => a.addTrack(t, s));
+    const el = document.createElement('audio'); el.autoplay = true; document.body.append(el); b.ontrack = e => { el.srcObject = e.streams[0]; };
+    await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+    window.__t = {a, b, s, ticks: 0}; setInterval(() => window.__t.ticks++, 200);
+    await new Promise(r => setTimeout(r, 3000));
+    return a.connectionState + ' ' + el.paused;`);
+  say(talk === "connected false", "microphone and a live connection", JSON.stringify(talk));
+  const packets = "const n=async()=>{let p=0;(await window.__t.b.getStats()).forEach(s=>{if(s.type==='inbound-rtp')p=s.packetsReceived});return p}; return {packets: await n(), ticks: window.__t.ticks, hidden: document.hidden};";
+  await wait(2000);
+  say(service(), "the call has its notice, which keeps it alive");
+  say(/KEEP_SCREEN_ON/.test(adb("shell dumpsys window windows")) || /mHoldScreen/.test(adb("shell dumpsys window")), "the screen stays on during the call");
+  const before = await js(packets);
+  adb("shell input keyevent KEYCODE_HOME");
+  await wait(20000);
+  const away = await js(packets);
+  say(away.packets - before.packets > 700, "20 s with another app in front: the voice goes on", `${away.packets - before.packets} packets, ${away.ticks - before.ticks} ticks of 100, page hidden ${away.hidden}`);
+  adb("shell input keyevent KEYCODE_SLEEP");
+  await wait(30000);
+  const asleep = await js(packets);
+  say(asleep.packets - away.packets > 1050, "30 s with the screen off: the voice goes on", `${asleep.packets - away.packets} packets, ${asleep.ticks - away.ticks} ticks of 150`);
+  say(service(), "the notice is still there");
+  adb("shell input keyevent KEYCODE_WAKEUP"); adb("shell wm dismiss-keyguard");
+  // A phone number tapped in another app during the call must not end it.
+  adb(`shell am start -a android.intent.action.VIEW -d tel:+442071234567 -n ${PKG}/.MainActivity`);
+  await wait(4000);
+  const still = await js("return window.__t ? window.__t.a.connectionState : 'gone'");
+  say(still === "connected", "a number tapped elsewhere does not end the call", JSON.stringify(still));
+  await js("window.__t.s.getTracks().forEach(t=>t.stop()); window.__t.a.close(); window.__t.b.close(); return 1");
+  await wait(4000);
+  say(!service(), "the notice goes when the call ends");
+
+  // 4. A phone number from another app lands in the dialer.
+  adb(`shell am start -a android.intent.action.VIEW -d tel:+442071234567 -n ${PKG}/.MainActivity`);
+  await wait(7000); await attach();
+  say(!!(await until("/[?&]n=442071234567/.test(location.href) || document.body.innerText.includes('7123') || [...document.querySelectorAll('input')].some(i=>/7123/.test(i.value))", 25)), "a tel: link opens our dialer with the number", await js("return location.href"));
+  shot("4-tel");
+
+  // 5. No connection: words and a way back, never a blank page.
+  adb("shell svc wifi disable"); adb("shell svc data disable");
+  await wait(3000);
+  await js("location.href='https://internationalcall.co/support?x=1'; return 1");
+  await wait(6000);
+  const tree = () => { adb("shell uiautomator dump /sdcard/u.xml"); return adb("shell cat /sdcard/u.xml"); };
+  say(/No connection/.test(tree()), "without internet the app says so");
+  shot("5-offline");
+  adb("shell svc wifi enable"); adb("shell svc data enable");
+  await wait(9000);
+  const at = tree().match(/text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (at) adb(`shell input tap ${(+at[1] + +at[3]) / 2 | 0} ${(+at[2] + +at[4]) / 2 | 0}`);
+  await wait(10000);
+  say(!/No connection/.test(tree()), "Try again brings the page back");
+  const crash = adb("logcat -d -b crash");
+  say(!crash.includes(PKG), "no crash", crash.includes(PKG) ? crash.slice(0, 400) : "");
+} catch (e) {
+  say(false, "the check itself", String(e.stack || e).slice(0, 400));
+}
+process.exit(failed ? 1 : 0);

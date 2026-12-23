@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Keine Verbindung</string>
+    <string name="offline_body">Anrufe brauchen Internet. Prüfen Sie WLAN oder mobile Daten und versuchen Sie es erneut.</string>
+    <string name="offline_retry">Erneut versuchen</string>
+    <string name="call_live">Ein Anruf läuft</string>
+    <string name="call_live_back">Tippen, um zurückzukehren</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">接続できません</string>
+    <string name="offline_body">通話にはインターネットが必要です。Wi-Fiまたはモバイルデータ通信を確認して、もう一度お試しください。</string>
+    <string name="offline_retry">もう一度試す</string>
+    <string name="call_live">通話中です</string>
+    <string name="call_live_back">タップすると通話に戻ります</string>
+</resources>

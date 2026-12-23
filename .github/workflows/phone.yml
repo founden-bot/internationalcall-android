@@ -1,0 +1,98 @@
+# The app for Android phones without Google (phone/): builds it on every change of phone/, opens it on emulators with an
+# old and a newer web view (phone/test/check.sh) and publishes the unsigned app with what the check saw as a release.
+name: phone
+on:
+  push:
+    branches: [main]
+    paths: ['phone/**', '.github/workflows/phone.yml', 'settings.gradle']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew :phone:assembleRelease :phone:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          mkdir -p out
+          cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/
+          cp phone/build/outputs/apk/debug/phone-debug.apk out/
+      - name: Say what went wrong
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -E "error:|FAILED|What went wrong|warning:" -A3 build.log | head -200 > errors.txt || true
+          gh release create "phone-${{ github.run_number }}-failed" errors.txt --title "Phone ${{ github.run_number }} failed" --notes "at ${{ github.sha }}" --prerelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: out
+  check:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 29, target: default }
+          - { api: 31, target: default }
+          - { api: 34, target: default }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: apks
+          path: phone/test
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Open the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6G
+          profile: pixel_4
+          disable-animations: true
+          working-directory: phone/test
+          script: bash check.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seen-${{ matrix.api }}
+          path: phone/test/out
+  publish:
+    needs: [build, check]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p up
+          cp got/apks/phone-release-unsigned.apk up/
+          for d in got/seen-*; do n=${d##*seen-}; for f in "$d"/*; do [ -s "$f" ] && cp "$f" "up/$n-$(basename "$f")"; done; done
+          cat up/*result.txt > notes.txt 2>/dev/null || echo "no results" > notes.txt
+          gh release create "phone-${{ github.run_number }}" up/* --title "Phone ${{ github.run_number }}" --notes-file notes.txt --prerelease

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">InternationalCall</string>
+    <string name="offline_title">No connection</string>
+    <string name="offline_body">Calls need the internet. Check your Wi-Fi or mobile data and try again.</string>
+    <string name="offline_retry">Try again</string>
+    <string name="call_live">A call is in progress</string>
+    <string name="call_live_back">Tap to go back to it</string>
+</resources>

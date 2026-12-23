@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Bağlantı yok</string>
+    <string name="offline_body">Aramalar için internet gerekir. Wi-Fi veya mobil verinizi kontrol edip tekrar deneyin.</string>
+    <string name="offline_retry">Tekrar dene</string>
+    <string name="call_live">Arama sürüyor</string>
+    <string name="call_live_back">Dönmek için dokunun</string>
+</resources>

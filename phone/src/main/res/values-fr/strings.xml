@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Pas de connexion</string>
+    <string name="offline_body">Les appels ont besoin d’Internet. Vérifiez votre Wi-Fi ou vos données mobiles et réessayez.</string>
+    <string name="offline_retry">Réessayer</string>
+    <string name="call_live">Un appel est en cours</string>
+    <string name="call_live_back">Touchez pour y revenir</string>
+</resources>

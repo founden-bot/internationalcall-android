@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Geen verbinding</string>
+    <string name="offline_body">Bellen gaat via internet. Controleer je wifi of mobiele data en probeer het opnieuw.</string>
+    <string name="offline_retry">Opnieuw proberen</string>
+    <string name="call_live">Er is een gesprek bezig</string>
+    <string name="call_live_back">Tik om terug te gaan</string>
+</resources>

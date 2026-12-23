@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">연결되지 않음</string>
+    <string name="offline_body">통화하려면 인터넷이 필요합니다. Wi-Fi나 모바일 데이터를 확인하고 다시 시도해 주세요.</string>
+    <string name="offline_retry">다시 시도</string>
+    <string name="call_live">통화 중입니다</string>
+    <string name="call_live_back">탭하면 통화로 돌아갑니다</string>
+</resources>

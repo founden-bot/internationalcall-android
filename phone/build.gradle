@@ -1,0 +1,41 @@
+// The app for Android phones without Google (phone/README.md): our website in the phone's own web view, no Google part in it.
+// The store it is built for (-Pstore=huawei) is only the name its visits carry in our Analytics.
+plugins {
+    id 'com.android.application'
+}
+
+def store = project.findProperty('store') ?: 'huawei'
+
+android {
+    compileSdk 36
+    namespace 'co.internationalcall.phone'
+    defaultConfig {
+        applicationId 'co.internationalcall.phone'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+        resValue 'string', 'start_url', "https://internationalcall.co/?app=phone&utm_source=${store}-app"
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.18.0'
+}

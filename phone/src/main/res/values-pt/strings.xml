@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Sem conexão</string>
+    <string name="offline_body">As ligações precisam de internet. Verifique o wi-fi ou os dados móveis e tente de novo.</string>
+    <string name="offline_retry">Tentar de novo</string>
+    <string name="call_live">Há uma chamada em andamento</string>
+    <string name="call_live_back">Toque para voltar</string>
+</resources>

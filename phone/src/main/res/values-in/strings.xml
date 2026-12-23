@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_title">Tidak ada koneksi</string>
+    <string name="offline_body">Panggilan membutuhkan internet. Periksa Wi-Fi atau data seluler Anda, lalu coba lagi.</string>
+    <string name="offline_retry">Coba lagi</string>
+    <string name="call_live">Panggilan sedang berlangsung</string>
+    <string name="call_live_back">Ketuk untuk kembali</string>
+</resources>
