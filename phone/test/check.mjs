@@ -150,15 +150,19 @@ try {
   await wait(3000);
   await js("location.href='https://internationalcall.co/support?x=1'; return 1");
   await wait(6000);
-  const tree = () => { adb("shell uiautomator dump /sdcard/u.xml"); return adb("shell cat /sdcard/u.xml"); };
-  say(/No (internet )?connection/.test(tree()), "without internet the app says so"); // the site's own offline page, or the app's
+  // The site's own offline page (its service worker keeps it), or the app's own screen when there is none.
+  const words = async () => { const t = await js("return document.body ? document.body.innerText : ''"); adb("shell uiautomator dump /sdcard/u.xml"); return `${typeof t === "string" ? t : ""} ${adb("shell cat /sdcard/u.xml")}`; };
+  say(/No (internet )?connection/.test(await words()), "without internet the app says so");
   shot("5-offline");
   adb("shell svc wifi enable"); adb("shell svc data enable");
   await wait(9000);
-  const at = tree().match(/text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  const at = (await words()).match(/text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
   if (at) adb(`shell input tap ${(+at[1] + +at[3]) / 2 | 0} ${(+at[2] + +at[4]) / 2 | 0}`);
-  await wait(10000);
-  say(!/No (internet )?connection/.test(tree()), "Try again brings the page back");
+  else await js("[...document.querySelectorAll('button,a')].find(b=>/Try again/.test(b.innerText))?.click(); return 1");
+  await wait(12000); await attach();
+  const back = await words();
+  say(!/No (internet )?connection/.test(back) && back.trim().length > 200, "Try again brings the page back");
+  shot("6-back");
   const crash = adb("logcat -d -b crash");
   say(!crash.includes(PKG), "no crash", crash.includes(PKG) ? crash.slice(0, 400) : "");
 } catch (e) {

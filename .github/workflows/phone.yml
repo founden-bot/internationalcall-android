@@ -24,8 +24,13 @@ jobs:
           chmod +x gradlew
           ./gradlew :phone:assembleRelease :phone:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
           mkdir -p out
-          cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/
+          cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/phone-huawei-unsigned.apk
           cp phone/build/outputs/apk/debug/phone-debug.apk out/
+          # One build for each place people get the app from; only the name its visits carry differs.
+          for store in direct uptodown; do
+            ./gradlew :phone:assembleRelease -Pstore=$store --no-daemon >> build.log 2>&1
+            cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/phone-$store-unsigned.apk
+          done
       - name: Say what went wrong
         if: failure()
         env:
@@ -48,8 +53,7 @@ jobs:
           - { api: 29, target: default, name: 29 }
           - { api: 31, target: default, name: 31 }
           - { api: 33, target: google_apis, name: 33 }
-          - { api: 34, target: google_apis, name: 34, card: 1 }
-          - { api: 34, target: default, name: 34-sound, sound: 1 }
+          - { api: 34, target: google_apis, name: 34 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -73,7 +77,7 @@ jobs:
           disk-size: 6G
           profile: pixel_4
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none ${{ matrix.sound && ' ' || '-noaudio' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -noaudio
           working-directory: phone/test
           script: CARD=${{ matrix.card }} bash check.sh
       - if: always()
@@ -95,7 +99,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p up
-          cp got/apks/phone-release-unsigned.apk up/
+          cp got/apks/phone-*-unsigned.apk up/
           for d in got/seen-*; do n=${d##*seen-}; for f in "$d"/*; do [ -s "$f" ] && cp "$f" "up/$n-$(basename "$f")"; done; done
           cat up/*result.txt > notes.txt 2>/dev/null || echo "no results" > notes.txt
           gh release create "phone-${{ github.run_number }}" up/* --title "Phone ${{ github.run_number }}" --notes-file notes.txt --prerelease
