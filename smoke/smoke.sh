@@ -44,17 +44,22 @@ open_number() {
   adb exec-out screencap -p > "out/$1.png"
   local crash=no verdict=PASS; adb logcat -d -b crash | grep -q "Process: $PKG" && crash=yes
   if [ "${got%%/*}" != "$CHROME" ] || [ $crash = yes ]; then verdict=FAIL; FAILED=1; fi
+  case "$got" in *FirstRun*|*Onboarding*) verdict=FAIL; FAILED=1;; esac  # the page was never seen
   echo "$verdict $1: $2 -> on top ${got:-nothing}, app crashed: $crash" | tee -a out/result.txt
 }
 for A in VIEW DIAL; do
   adb shell "cmd package query-activities --brief -a android.intent.action.$A -d tel:+442079460000" | grep / | sed "s/^ */$A tel: can go to /" | tee -a out/result.txt
 done
 grep -q "VIEW tel: can go to $PKG" out/result.txt || { echo "FAIL not a choice for a tapped number" | tee -a out/result.txt; FAILED=1; }
+# Chrome's own welcome screen would stand over the page, and the page is what this is about.
+adb shell "echo '_ --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
+adb shell am set-debug-app --persistent $CHROME
 open_number number-international "tel:+44-20-7946-0000"
 open_number number-national "tel:800-829-1040"
 adb shell am start -a android.intent.action.VIEW -d tel:+442079460000 >/dev/null 2>&1; sleep 4
 echo "a number tapped, no app chosen yet: $(top)" | tee -a out/result.txt; adb exec-out screencap -p > out/number-choice.png
 adb shell input keyevent HOME
+adb shell am clear-debug-app
 
 adb install -r brave.apk
 default_browser $BRAVE
