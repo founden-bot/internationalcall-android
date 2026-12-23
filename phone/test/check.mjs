@@ -63,9 +63,9 @@ try {
   const ready = await until("document.readyState==='complete' && !!document.querySelector('input[type=tel],input[inputmode=tel]')");
   say(!!ready, "our dialer is on the screen", await js("return location.href"));
   say(/InternationalCallAndroid\/\d/.test(await js("return navigator.userAgent")), "the page can tell it is in the app");
-  // Until the live site carries its own fix for older browsers (lib/older-browsers.ts), this check brings it along.
+  // Web views before 103 have no AbortSignal.timeout, which our pages need for every price (the site's lib/older-browsers.ts).
   const fixed = await js("return typeof AbortSignal.timeout === 'function'");
-  say(true, "the site makes up for what this web view lacks", String(fixed));
+  say(fixed === true, "the site makes up for what this web view lacks", String(fixed));
   const door = await js("return window.__icPhoneApp ? window.__icPhoneApp.features.join(',') : 'none'");
   say(true, "the app's door", door);
   shot("1-dialer");
