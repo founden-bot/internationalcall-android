@@ -1,0 +1,60 @@
+# What the live site does for somebody inside the US, read from a machine there (GitHub's hosted Linux runners).
+# Calls cannot be made from inside the US, so a calling token and a group call are refused, the dialer says so, and
+# the pay step sells nothing. Started by hand after a change to that rule. Buys nothing and calls nobody.
+name: from-us
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Where this machine is, and what the site answers it
+        run: |
+          echo "machine country: $(curl -s --max-time 10 https://www.cloudflare.com/cdn-cgi/trace | sed -n 's/^loc=//p')"
+          S=https://internationalcall.co
+          for r in "GET /api/caller-place" "POST /api/twilio/token" "POST /api/group-call"; do
+            set -- $r
+            echo "$r -> $(curl -s --max-time 20 -X $1 -H 'content-type: application/json' $([ $1 = POST ] && echo "-d {}") -w ' [%{http_code}]' $S$2 | head -c 300)"
+          done
+      - name: What a phone there shows
+        run: |
+          mkdir w && cd w && npm init -y >/dev/null && npm i --silent playwright && npx playwright install --with-deps chromium >/dev/null 2>&1
+          cat > look.mjs <<'JS'
+          import { chromium, devices } from "playwright";
+          const b = await chromium.launch();
+          const c = await b.newContext({ ...devices["Pixel 7"], timezoneId: "America/New_York", serviceWorkers: "block" });
+          const open = async (path) => {
+            const p = await c.newPage();
+            await p.route("**/api/track*", (r) => r.fulfill({ status: 204 }));
+            const r = await p.goto("https://internationalcall.co" + path, { waitUntil: "domcontentloaded", timeout: 45000 });
+            await p.waitForTimeout(4000);
+            console.log(path, r.status());
+            return p;
+          };
+          const notice = async (p) => (await p.locator("[data-caller-place]").allInnerTexts()).join(" || ").replace(/\s+/g, " ") || "NO NOTICE";
+          let p = await open("/");
+          await p.locator('input[inputmode="tel"]').first().fill("2125550143");
+          await p.waitForTimeout(2000);
+          console.log("notice:", await notice(p));
+          const call = p.getByRole("button", { name: /^Call$/ }).first();
+          console.log("call button waits:", await call.isDisabled());
+          await p.screenshot({ path: "home.png" });
+          p = await open("/pricing");
+          await p.getByRole("button", { name: /\$10/ }).first().click();
+          await p.waitForTimeout(2500);
+          const d = p.getByRole("dialog");
+          console.log("pay step:", (await d.innerText()).replace(/\s+/g, " "));
+          console.log("card fields or pack buttons in it:", await d.locator("iframe").count(), await d.getByRole("button", { name: /\$/ }).count());
+          await p.screenshot({ path: "pay.png" });
+          await b.close();
+          JS
+          node look.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen
+          path: w/*.png
+          retention-days: 3
