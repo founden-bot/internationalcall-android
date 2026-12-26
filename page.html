@@ -1,0 +1,47 @@
+<!doctype html><meta charset=utf-8><button id=b style="font-size:40px">go</button><script>
+window.out=[]; window.note=(m)=>out.push((performance.now()/1000).toFixed(1)+" "+m);
+addEventListener("error",(e)=>note("PAGEERROR "+e.message)); addEventListener("unhandledrejection",(e)=>note("REJECTED "+(e.reason&&e.reason.message)));
+</script><script src="/bundle.js"></script><script>
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms)); let bad=0; const ok=(n,c,x="")=>{if(!c)bad++;note((c?"ok   ":"FAIL ")+n+" "+x)};
+const until=async(f,ms=8000)=>{const e=performance.now()+ms;while(performance.now()<e){if(await f())return true;await sleep(40)}return false};
+let ctx,mic,far,pcA,pcB,call,an;
+async function setup(){
+  ctx=new AudioContext(); await Promise.race([ctx.resume(),sleep(20000)]); note("context "+ctx.state+" "+ctx.sampleRate);
+  mic=ctx.createMediaStreamDestination(); far=ctx.createMediaStreamDestination();
+  for(const d of [mic,far]){const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=0.0005;o.connect(g).connect(d);o.start()}
+  pcA=new RTCPeerConnection(); pcB=new RTCPeerConnection();
+  pcA.onicecandidate=e=>e.candidate&&pcB.addIceCandidate(e.candidate); pcB.onicecandidate=e=>e.candidate&&pcA.addIceCandidate(e.candidate);
+  pcA.addTrack(mic.stream.getAudioTracks()[0],mic.stream); pcB.addTrack(far.stream.getAudioTracks()[0],far.stream);
+  const got=pc=>new Promise(r=>{pc.ontrack=e=>r(e.streams[0])}); const ga=got(pcA),gb=got(pcB);
+  await pcA.setLocalDescription(await pcA.createOffer()); await pcB.setRemoteDescription(pcA.localDescription);
+  await pcB.setLocalDescription(await pcB.createAnswer()); await pcA.setRemoteDescription(pcB.localDescription);
+  const remoteA=await ga,remoteB=await gb; const el=new Audio(); el.srcObject=remoteA; el.play(); const el2=new Audio(); el2.srcObject=remoteB; el2.muted=true; el2.play();
+  let muted=false; call={_mediaHandler:{version:{pc:pcA},outputs:new Map([["default",{audio:el}]])},getRemoteStream:()=>remoteA,status:()=>"open",isMuted:()=>muted,parameters:{CallSid:"CA"+"a".repeat(32)}};
+  an=ctx.createAnalyser(); an.fftSize=4096; an.smoothingTimeConstant=0; ctx.createMediaStreamSource(remoteB).connect(an);
+}
+const tone=(hz)=>{const f=new Float32Array(an.frequencyBinCount);an.getFloatFrequencyData(f);const i=Math.round(hz/(ctx.sampleRate/4096));return Math.round(Math.max(f[i-1],f[i],f[i+1]))};
+const beep=(d,hz)=>{const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=0.3;o.frequency.value=hz;o.connect(g).connect(d);o.start();return o};
+// Strength of one tone in a stretch of the file, against its whole strength.
+const goertzel=(x,hz,rate)=>{const w=2*Math.PI*hz/rate,c=2*Math.cos(w);let a=0,b=0;for(const v of x){const s=v+c*a-b;b=a;a=s}return Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/x.length*2};
+async function readFile(kept){ const file=await T.recordingFile(kept); const buf=await ctx.decodeAudioData(await file.arrayBuffer()); const x=buf.getChannelData(0),r=buf.sampleRate,rows=[];
+  for(let s=0;s+0.5<=buf.duration;s+=0.5){const p=x.subarray(Math.round(s*r),Math.round((s+0.5)*r));rows.push([s,goertzel(p,300,r),goertzel(p,440,r),Math.sqrt(p.reduce((q,v)=>q+v*v,0)/p.length)])}
+  return {file,buf,rows}; }
+const plays=async(file)=>{const a=new Audio(URL.createObjectURL(file));a.volume=0.05;try{await a.play()}catch(e){return "refused "+e.name}await sleep(1500);const s="at "+a.currentTime.toFixed(1)+" of "+a.duration+(a.error?" error "+a.error.code:"");a.pause();return s};
+document.getElementById("b").onclick=async()=>{ try{
+  const ctxs=[0,1,2].map(()=>{const c=new AudioContext({latencyHint:"interactive"});c.resume();return c});
+  note(navigator.userAgent); note("supported "+T.recordingSupported()+"; types "+["audio/mp4;codecs=mp4a.40.2","audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4"].filter(t=>MediaRecorder.isTypeSupported(t)).join(" | "));
+  await setup(); ok("line joined",await until(()=>["connected","completed"].includes(pcA.iceConnectionState),15000),pcA.iceConnectionState);
+  if(location.search.includes("mic")){ const g=window.keepmic=await navigator.mediaDevices.getUserMedia({audio:true}); note("real microphone open: "+g.getAudioTracks()[0].label+"; session "+(navigator.audioSession?navigator.audioSession.type:"?")); }
+  beep(mic,300); beep(far,440); ok("callee hears the caller before",await until(()=>tone(300)>-50,15000),tone(300)+" dB"); await sleep(1500); const before=tone(300); note("  level before "+before);
+  const run=async(n,c,during)=>{ const states=[]; const rec=new T.CallRecording(c,call,"es","+34 910 000 000",s=>{states.push(s.phase+(s.failed?" FAILED":""));note("  "+n+": "+s.phase+(s.failed?" FAILED":""))}); const t0=performance.now(); rec.start(); ok(n+": told",await until(()=>rec.state.phase==="telling",12000),Math.round(performance.now()-t0)+" ms, type "+rec.kept.type); await sleep(1500); ok(n+": own voice low under the notice",tone(300)<before-6&&tone(300)>-75,before+" -> "+tone(300)); const kept=await during(rec); return {rec,kept,states}; };
+  { const {kept}=await run("plain",ctxs[0],async rec=>{ ok("plain: recording",await until(()=>rec.state.phase==="on",20000)); await sleep(700); ok("plain: own voice whole again",Math.abs(tone(300)-before)<5,tone(300)+" dB"); ok("plain: own microphone on the line",pcA.getSenders()[0].track===mic.stream.getAudioTracks()[0]); await sleep(9000); return rec.stop("call-over") });
+    ok("plain: a file is kept",!!kept); const list=await T.keptRecordings(); ok("plain: it is in the list",list.some(k=>k.id===kept.id)); const {file,buf,rows}=await readFile(kept); note("  file "+file.name+" "+file.type+" "+file.size+" bytes, "+buf.duration.toFixed(1)+" s, counted "+kept.seconds.toFixed(1));
+    note("  "+rows.map(r=>r[0]+":"+r.slice(1).map(v=>v.toFixed(3)).join("/")).join(" ")); const first=rows.findIndex(r=>r[1]>0.02||r[2]>0.02);
+    ok("plain: neither voice before the notice is over",first>6,"first voice at "+(first<0?"never":rows[first][0]+" s")); ok("plain: the notice comes first",rows.slice(0,first).some(r=>r[3]>0.01)); ok("plain: both voices after it",rows.slice(first+1,-1).every(r=>r[1]>0.02&&r[2]>0.02)); ok("plain: length right",Math.abs(buf.duration-kept.seconds)<1.5);
+    note("  play: "+await plays(file)); note("  can hand the file over: "+(!!navigator.canShare&&navigator.canShare({files:[file]}))); }
+  { const {kept}=await run("held",ctxs[1],async rec=>{ await until(()=>rec.state.phase==="on",20000); await sleep(3000); rec.pause(); await sleep(3000); rec.resume(); ok("held: told again",await until(()=>rec.state.phase==="telling",4000)); ok("held: on again",await until(()=>rec.state.phase==="on",20000)); await sleep(4500); return rec.stop("stopped") });
+    const {buf,rows}=await readFile(kept); note("  file "+buf.duration.toFixed(1)+" s, counted "+kept.seconds.toFixed(1)); note("  "+rows.map(r=>r[0]+":"+r.slice(1).map(v=>v.toFixed(3)).join("/")).join(" ")); ok("held: length right",Math.abs(buf.duration-kept.seconds)<2); const v=rows.map(r=>r[1]>0.02&&r[2]>0.02); let blocks=0; v.forEach((x,i)=>{if(x&&!v[i-1])blocks++}); ok("held: voices, notice, voices",blocks===2,blocks+" stretches of voices"); }
+  { const {kept,rec}=await run("refused",ctxs[2],async rec=>{ await until(()=>rec.state.phase==="on",20000); await sleep(1500); return rec.stop("refused") }); ok("refused: nothing is kept",kept===null&&!(await T.keptRecordings()).some(k=>k.id===rec.kept.id)&&(await T.recordingFile(rec.kept)).size===0); }
+  ok("callee hears the caller at the end",Math.abs(tone(300)-before)<5,tone(300)+" dB");
+  note("RESULT "+(bad?"FAIL "+bad:"PASS")); }catch(e){note("RESULT FAIL "+e.message+" "+e.stack)} };
+</script>
