@@ -1,0 +1,12 @@
+name: record-firefox
+on: { push: { branches: [rec-firefox] } }
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm init -y >/dev/null && npm pkg set type=module && npm i playwright 2>&1 | tail -1 && npx playwright install --with-deps firefox 2>&1 | tail -1
+      - run: sudo apt-get install -y pulseaudio pulseaudio-utils >/dev/null 2>&1; pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=out; pactl set-default-sink out; node run.mjs firefox
