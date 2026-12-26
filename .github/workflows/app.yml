@@ -1,0 +1,20 @@
+name: record-iphone-app
+on: { push: { branches: [rec-app] } }
+jobs:
+  bench:
+    strategy: { fail-fast: false, matrix: { part: ['?mic', '?mic&2', '?mic&3', ''] } }
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          U=$(xcrun simctl list devices available -j | python3 -c "import sys,json; d=json.load(sys.stdin)['devices']; c=[(k,x) for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]; print(sorted(c,key=lambda t:t[0])[-1][1]['udid'])")
+          echo "UDID=$U" >> $GITHUB_ENV; xcrun simctl boot $U &
+          mkdir -p Rec.app && cp Info.plist Rec.app/ && xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 5 -target x86_64-apple-ios17.0-simulator -framework UIKit -framework WebKit App.swift -o Rec.app/Rec && codesign -s - --force Rec.app
+          wait; xcrun simctl bootstatus $U -b | tail -1; xcrun simctl openurl $U https://example.com; sleep 60; xcrun simctl terminate $U com.apple.mobilesafari || true
+          xcrun simctl install $U Rec.app; xcrun simctl privacy $U grant microphone co.internationalcall.rectest
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost 2>/dev/null
+      - run: |
+          node serve.mjs & sleep 2
+          SIMCTL_CHILD_PART="$PART" perl -e 'alarm shift; exec @ARGV' 260 xcrun simctl launch --console-pty $UDID co.internationalcall.rectest 2>&1 | grep -v "^20..-" | tee out.txt; grep -q "RESULT PASS" out.txt
