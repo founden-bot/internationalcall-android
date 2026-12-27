@@ -27,7 +27,7 @@ jobs:
           cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/phone-huawei-unsigned.apk
           cp phone/build/outputs/apk/debug/phone-debug.apk out/
           # One build for each place people get the app from; only the name its visits carry differs.
-          for store in direct uptodown; do
+          for store in direct uptodown galaxy; do
             ./gradlew :phone:assembleRelease -Pstore=$store --no-daemon >> build.log 2>&1
             cp phone/build/outputs/apk/release/phone-release-unsigned.apk out/phone-$store-unsigned.apk
           done
@@ -54,6 +54,7 @@ jobs:
           - { api: 31, target: default, name: 31 }
           - { api: 33, target: google_apis, name: 33 }
           - { api: 34, target: google_apis, name: 34 }
+          - { api: 36, target: google_apis, name: 36 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
