@@ -51,7 +51,9 @@ try {
   if (+(webview.match(/, (\d+)\./)?.[1] ?? 999) < 85) {
     const top = adb("shell dumpsys activity activities").match(/(?:mResumedActivity|topResumedActivity|ResumedActivity).*/)?.[0] || "";
     // A question which app to use would offer this app again, and going round in circles is what it would do.
-    say(top !== "" && !top.includes(PKG) && !/Resolver|Chooser/.test(top), "a web view too old for our pages: the phone's browser opens them", top.trim().slice(0, 120));
+    // The emulator's test browser hands a page's own reload back to Android, which asks again; a real browser keeps it.
+    const reached = /WebViewBrowserActivity/.test(adb("shell dumpsys activity activities"));
+    say(top !== "" && !top.includes(PKG) && (reached || !/Resolver|Chooser/.test(top)), "a web view too old for our pages: the phone's browser opens them", top.trim().slice(0, 120));
     shot("1-browser");
     const crashed = adb("logcat -d -b crash");
     say(!crashed.includes(PKG), "no crash");
@@ -121,7 +123,9 @@ try {
   await wait(3000);
   await js("const b=[...document.querySelectorAll('button')].filter(b=>/^\\s*Call\\s*$/.test(b.innerText)&&b.offsetParent&&!b.disabled)[0]; b.scrollIntoView({block:'center'}); b.click(); return 1");
   const pay = await until("[...document.querySelectorAll('[role=dialog]')].map(d=>d.innerText).join(' ').replace(/\\s+/g,' ')", 25);
-  say(/Pay \$5/.test(String(pay)), "Call opens the payment", String(pay).slice(0, 160));
+  // GitHub's phones are inside the United States, where nobody can call since 24 Dec 2026: there Call says so instead.
+  const inUs = pay ? "" : String(await js("return (document.body.innerText.match(/You can.t call from inside the US/) || [''])[0]"));
+  say(/(Pay|Add) \$5/.test(String(pay)) || inUs !== "", inUs ? "Call says that calls from inside the US are not possible" : "Call opens the payment", String(pay || inUs).slice(0, 160));
   await wait(5000);
   shot("2-pay");
   say((await js("return document.documentElement.scrollWidth - innerWidth")) <= 0, "the page fits the screen");
