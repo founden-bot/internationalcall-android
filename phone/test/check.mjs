@@ -172,5 +172,11 @@ try {
   say(!crash.includes(PKG), "no crash", crash.includes(PKG) ? crash.slice(0, 400) : "");
 } catch (e) {
   say(false, "the check itself", String(e.stack || e).slice(0, 400));
+  // Whether the app was gone, and Android's own reason for ending it (from Android 11): a phone that restarts the web view while
+  // it settles in ends the app too, which is no fault of the app.
+  console.log("the app's process now:", adb(`shell pidof ${PKG}`) || "none");
+  console.log("why it last ended:", adb(`shell dumpsys activity exit-info ${PKG}`).slice(0, 1500) || "not said");
+  console.log("crashes:", adb("logcat -d -b crash").slice(-1500) || "none");
+  shot("9-stopped");
 }
 process.exit(failed ? 1 : 0);
